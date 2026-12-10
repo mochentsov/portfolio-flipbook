@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#f6f5f2">
   <title>Архитектурное портфолио · Антон Моченцов</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./reader.css">
-  <script type="module" src="./reader.mjs"></script>
+  <link rel="stylesheet" href="./reader.css?v=2">
+  <script type="module" src="./reader.mjs?v=2"></script>
 </head>
 <body>
   <header class="masthead">
@@ -26,33 +26,37 @@
         <div id="viewport" class="viewport" tabindex="0" aria-label="Страницы книги">
           <div class="book-space"><div id="book" class="book"></div></div>
         </div>
-        <button id="stage-prev" class="stage-nav stage-prev" type="button" aria-label="Предыдущая страница" disabled>‹</button>
-        <button id="stage-next" class="stage-nav stage-next" type="button" aria-label="Следующая страница" disabled>›</button>
+        <canvas id="curl" class="curl" aria-hidden="true" hidden></canvas>
         <p id="loading" class="message" role="status">Открываем книгу…</p>
       </div>
       <div class="toolbar" role="group" aria-label="Управление книгой">
         <div class="toolbar-group turns">
-          <button id="prev" type="button" class="tool turn" aria-label="Предыдущая страница" title="Предыдущая страница" disabled>‹</button>
+          <button id="prev" type="button" class="tool turn" aria-label="Предыдущая страница" title="Предыдущая страница" disabled><span class="chevron" aria-hidden="true"></span></button>
           <form id="jump" class="jump">
             <label class="sr-only" for="page">Номер страницы</label>
-            <input id="page" type="text" inputmode="numeric" pattern="[0-9]+" size="3" value="1" autocomplete="off" disabled>
-            <span id="total" aria-hidden="true">/ —</span>
+            <div class="page-count">
+              <input id="page" type="text" inputmode="numeric" pattern="[0-9]+" size="3" value="1" autocomplete="off" disabled>
+              <span id="total" aria-hidden="true">/ —</span>
+            </div>
+            <span id="progress" class="progress" aria-hidden="true"></span>
           </form>
-          <button id="next" type="button" class="tool turn" aria-label="Следующая страница" title="Следующая страница" disabled>›</button>
+          <button id="next" type="button" class="tool turn" aria-label="Следующая страница" title="Следующая страница" disabled><span class="chevron" aria-hidden="true"></span></button>
         </div>
-        <div class="toolbar-group">
+        <div class="toolbar-group zoom-tools">
           <button id="out" class="tool" type="button" aria-label="Уменьшить" title="Уменьшить" disabled>−</button>
           <button id="fit" class="tool percent" type="button" aria-label="Вписать страницу" title="Вписать страницу" disabled>100%</button>
           <button id="in" class="tool" type="button" aria-label="Увеличить" title="Увеличить" disabled>+</button>
         </div>
-        <button id="fullscreen" class="tool fullscreen" type="button" aria-label="Полноэкранный режим" title="Полноэкранный режим" disabled><span aria-hidden="true">⛶</span></button>
+        <div class="toolbar-group view-tools">
+          <a id="download" class="tool download" href="./demo.pdf" download aria-label="Скачать PDF" title="Скачать PDF" hidden><span class="download-mark" aria-hidden="true"></span><span class="pdf-label" aria-hidden="true">PDF</span></a>
+          <button id="fullscreen" class="tool fullscreen" type="button" aria-label="Полноэкранный режим" title="Полноэкранный режим" disabled><span aria-hidden="true">⛶</span></button>
+        </div>
       </div>
       <p id="announcement" class="sr-only" aria-live="polite"></p>
     </section>
     <footer>
-      <span class="desktop-hint">Листайте стрелками клавиатуры или свайпом</span>
+      <span class="desktop-hint">Потяните за внешний край страницы или нажмите стрелку на клавиатуре</span>
       <span class="mobile-hint">Листайте свайпом</span>
-      <a id="download" href="./demo.pdf" download hidden>Скачать PDF</a>
     </footer>
     <aside id="publish" class="publish" hidden>
       Для публикации сохраните файл под именем <code>portfolio.pdf</code>.

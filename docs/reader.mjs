@@ -1,4 +1,5 @@
 import { getDocument, GlobalWorkerOptions } from './vendor/pdf.mjs';
+import { paintTurn } from './paper-turn.mjs';
 
 const vendor = new URL('./vendor/', import.meta.url);
 GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', vendor).href;
@@ -9,6 +10,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const publishedFile = new URL('./portfolio.pdf', document.baseURI);
 const demoFile = new URL('./demo.pdf', document.baseURI);
 const renderTasks = new Set();
+const spreads = new Map();
+let activeTurn = null;
 let pdf = null;
 let loadingTask = null;
 let opening = 0;
@@ -37,10 +40,17 @@ function hashPage() {
   return Number.isSafeInteger(result) && result > 0 ? result : 1;
 }
 
-function visiblePages() {
-  if (narrow.matches || page === 1) return [page];
-  const left = page - page % 2;
-  return left < pdf.numPages ? [left, left + 1] : [left];
+function slots(at = page) {
+  if (narrow.matches) return [at];
+  if (at === 1) return [null, 1];
+  const left = at - at % 2;
+  return [left, left < pdf.numPages ? left + 1 : null];
+}
+
+function adjacent(direction, at = page) {
+  const pages = slots(at).filter(Boolean);
+  const candidate = direction > 0 ? pages.at(-1) + 1 : pages[0] - 1;
+  return candidate >= 1 && candidate <= pdf.numPages ? candidate : null;
 }
 
 function updateControls(pages) {
@@ -48,8 +58,11 @@ function updateControls(pages) {
   ui.page.disabled = ui.fit.disabled = ui.fullscreen.disabled = false;
   ui.page.value = String(page);
   ui.total.textContent = '/ ' + pdf.numPages;
-  ui.prev.disabled = ui['stage-prev'].disabled = pages[0] === 1;
-  ui.next.disabled = ui['stage-next'].disabled = last >= pdf.numPages;
+  ui.prev.disabled = pages[0] === 1;
+  ui.next.disabled = last >= pdf.numPages;
+  ui.viewport.classList.toggle('at-start', ui.prev.disabled);
+  ui.viewport.classList.toggle('at-end', ui.next.disabled);
+  ui.progress.style.setProperty('--reading-progress', (last / pdf.numPages * 100) + '%');
   ui.out.disabled = zoom <= 1;
   ui.in.disabled = zoom >= 4;
   ui.fit.textContent = Math.round(zoom * 100) + '%';
@@ -90,49 +103,61 @@ async function makeSheet(source, base, scale, index) {
   return sheet;
 }
 
-function animateTurn(previous, direction, spread) {
-  if (!previous || !direction || reducedMotion.matches || zoom !== 1) return;
-  previous.className = 'turn-sheet';
-  previous.setAttribute('aria-hidden', 'true');
-  const forward = direction > 0;
-  const edge = spread ? '50%' : '0';
-  previous.style[forward ? 'left' : 'right'] = edge;
-  previous.style.transformOrigin = forward ? 'left center' : 'right center';
-  ui.book.append(previous);
-  const animation = previous.animate([
-    { transform: 'translateY(-50%) rotateY(0deg)', opacity: 1 },
-    { transform: 'translateY(-50%) rotateY(' + (forward ? '-105' : '105') + 'deg)', opacity: .8 },
-  ], { duration: 465, easing: 'cubic-bezier(.27,.58,.36,1)' });
-  animation.finished.catch(() => {}).finally(() => previous.remove());
+function prepareSpread(at) {
+  const numbers = slots(at);
+  const width = ui.viewport.clientWidth;
+  const height = ui.viewport.clientHeight;
+  const key = [numbers.join(','), width, height, zoom].join('/');
+  if (spreads.has(key)) return spreads.get(key);
+  const document = pdf;
+  const displayZoom = zoom;
+  const promise = (async () => {
+    const sources = await Promise.all(numbers.map(number => number && document.getPage(number)));
+    const fallback = sources.find(Boolean).getViewport({ scale: 1 });
+    const sizes = sources.map(source => source?.getViewport({ scale: 1 }) || fallback);
+    const totalWidth = sizes.reduce((sum, size) => sum + size.width, 0);
+    const maxHeight = Math.max(...sizes.map(size => size.height));
+    const margin = numbers.length === 1 ? 24 : 70;
+    const scale = displayZoom * Math.min(
+      Math.max(1, width - margin) / totalWidth,
+      Math.max(1, height - 28) / maxHeight,
+    );
+    return Promise.all(sources.map((source, index) => {
+      if (source) return makeSheet(source, sizes[index], scale, numbers[index]);
+      const spacer = window.document.createElement('div');
+      spacer.className = 'sheet sheet-blank';
+      spacer.style.width = sizes[index].width * scale + 'px';
+      spacer.style.height = sizes[index].height * scale + 'px';
+      spacer.setAttribute('aria-hidden', 'true');
+      return spacer;
+    }));
+  })();
+  spreads.set(key, promise);
+  if (spreads.size > 5) spreads.delete(spreads.keys().next().value);
+  promise.catch(() => { if (spreads.get(key) === promise) spreads.delete(key); });
+  return promise;
 }
 
-async function draw(direction = 0, resetScroll = false) {
+async function draw(resetScroll = false) {
   if (!pdf) return;
   const revision = ++drawing;
-  cancelDrawing();
-  const pages = visiblePages();
+  const pages = slots().filter(Boolean);
   updateControls(pages);
   ui.viewport.classList.toggle('is-zoomed', zoom > 1);
-  const oldSheets = ui.book.querySelectorAll('.sheet');
-  const previous = direction > 0 ? oldSheets[oldSheets.length - 1] : oldSheets[0];
   try {
-    const sources = await Promise.all(pages.map(index => pdf.getPage(index)));
-    if (revision !== drawing) return;
-    const dimensions = sources.map(source => source.getViewport({ scale: 1 }));
-    const totalWidth = dimensions.reduce((sum, size) => sum + size.width, 0);
-    const maxHeight = Math.max(...dimensions.map(size => size.height));
-    const widthMargin = narrow.matches ? 24 : 132;
-    const fitScale = Math.min(
-      Math.max(1, ui.viewport.clientWidth - widthMargin) / totalWidth,
-      Math.max(1, ui.viewport.clientHeight - 28) / maxHeight,
-    );
-    const sheets = await Promise.all(sources.map((source, i) => makeSheet(source, dimensions[i], fitScale * zoom, pages[i])));
+    const sheets = await prepareSpread(page);
     if (revision !== drawing) return;
     ui.book.classList.toggle('is-spread', sheets.length === 2);
     ui.book.replaceChildren(...sheets);
+    ui.book.dataset.page = String(page);
     if (resetScroll || zoom === 1) ui.viewport.scrollTo(0, 0);
     message('');
-    animateTurn(previous, direction, oldSheets.length === 2 && sheets.length === 2);
+    if (zoom === 1) {
+      for (const direction of [-1, 1]) {
+        const target = adjacent(direction);
+        if (target) void prepareSpread(target).catch(() => {});
+      }
+    }
   } catch (error) {
     if (revision !== drawing || error?.name === 'RenderingCancelledException') return;
     message('Не удалось показать страницу. Попробуйте соседнюю или скачайте PDF.');
@@ -140,29 +165,173 @@ async function draw(direction = 0, resetScroll = false) {
   }
 }
 
-function go(target, direction = 0, writeHash = true) {
+function go(target, writeHash = true) {
   if (!pdf || !Number.isSafeInteger(target)) return;
+  stopTurn();
   page = Math.max(1, Math.min(pdf.numPages, target));
   if (!localFile && writeHash) {
     const url = new URL(location.href);
     url.hash = page === 1 ? '' : 'page=' + page;
     history.replaceState(null, '', url);
   }
-  draw(direction, true);
+  return draw(true);
 }
 
 function step(direction) {
-  if (!pdf) return;
-  const pages = visiblePages();
-  const target = direction > 0 ? pages.at(-1) + 1 : pages[0] - 1;
-  if (target >= 1 && target <= pdf.numPages) go(target, direction);
+  if (!pdf || activeTurn) return;
+  const target = adjacent(direction);
+  if (!target) return;
+  if (zoom !== 1 || reducedMotion.matches) {
+    void go(target);
+    return;
+  }
+  const turn = beginTurn(direction, target, .84);
+  if (turn) void settleTurn(turn, true);
+  else void go(target);
 }
 
 function setZoom(value) {
   if (!pdf) return;
+  stopTurn();
   zoom = Math.min(4, Math.max(1, value));
   draw();
 }
+
+function beginTurn(direction, target, anchor) {
+  if (activeTurn || ui.book.dataset.page !== String(page)) return null;
+  const stage = ui.stage.getBoundingClientRect();
+  const sheets = [...ui.book.children].map(element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left - stage.left, y: rect.top - stage.top, w: rect.width, h: rect.height, image: element.querySelector('canvas') };
+  });
+  const slot = direction > 0 ? sheets.length - 1 : 0;
+  const source = sheets[slot];
+  if (!source?.image) return null;
+  const ctx = ui.curl.getContext('2d');
+  if (!ctx) return null;
+  const density = Math.min(devicePixelRatio || 1, 2);
+  ui.curl.width = Math.round(stage.width * density);
+  ui.curl.height = Math.round(stage.height * density);
+  ctx.setTransform(density, 0, 0, density, 0, 0);
+  const opposite = sheets.length === 2 ? 1 - slot : -1;
+  const turn = {
+    direction, source, target, anchor, progress: 0, angle: 0, frame: 0,
+    surface: { ctx, width: stage.width, height: stage.height },
+    hold: sheets[opposite], under: slot, back: opposite,
+  };
+  turn.ready = prepareSpread(target).then(elements => {
+    const sizes = elements.map(element => [parseFloat(element.style.width), parseFloat(element.style.height)]);
+    const width = sizes.reduce((sum, size) => sum + size[0], 0);
+    let x = (stage.width - width) / 2;
+    turn.underneath = elements.map((element, index) => {
+      const [w, h] = sizes[index];
+      const area = { x, y: (stage.height - h) / 2, w, h, image: element.querySelector('canvas') };
+      x += w;
+      return area;
+    });
+    if (activeTurn === turn && turn.progress > 0) queuePaint(turn);
+  }).catch(() => {});
+  activeTurn = turn;
+  return turn;
+}
+
+function stopTurn() {
+  if (!activeTurn) return;
+  const { pointer, frame } = activeTurn;
+  activeTurn = null;
+  cancelAnimationFrame(frame);
+  if (pointer != null && ui.viewport.hasPointerCapture(pointer)) ui.viewport.releasePointerCapture(pointer);
+  ui.viewport.classList.remove('is-turning', 'is-dragging');
+  ui.curl.hidden = true;
+}
+
+function paint(turn) {
+  ui.curl.hidden = false;
+  ui.viewport.classList.add('is-turning');
+  paintTurn(turn.surface, turn, turn.underneath, turn.progress, turn.angle, turn.anchor);
+}
+
+function queuePaint(turn) {
+  cancelAnimationFrame(turn.frame);
+  turn.frame = requestAnimationFrame(() => { if (activeTurn === turn) paint(turn); });
+}
+
+function settleTurn(turn, complete) {
+  cancelAnimationFrame(turn.frame);
+  const start = performance.now();
+  const from = turn.progress;
+  const initialAngle = turn.angle;
+  const finish = complete ? 1 : 0;
+  const duration = reducedMotion.matches ? 0 : (complete ? 220 + 400 * (1 - from) : 180 + 200 * from);
+  turn.settling = true;
+  const animate = async now => {
+    if (activeTurn !== turn) return;
+    const elapsed = duration ? Math.min(1, (now - start) / duration) : 1;
+    const eased = from === 0 && complete
+      ? elapsed * elapsed * (3 - 2 * elapsed)
+      : 1 - (1 - elapsed) ** 3;
+    turn.progress = from + (finish - from) * eased;
+    turn.angle = initialAngle * (1 - eased) + (from === 0 && complete ? Math.sin(Math.PI * eased) * -.16 : 0);
+    if (elapsed < 1) {
+      paint(turn);
+      turn.frame = requestAnimationFrame(animate);
+    } else if (complete) {
+      await turn.ready;
+      if (activeTurn === turn) await go(turn.target);
+    } else {
+      stopTurn();
+    }
+  };
+  turn.frame = requestAnimationFrame(animate);
+}
+
+ui.viewport.addEventListener('pointerdown', event => {
+  if (!pdf || event.pointerType !== 'mouse' || event.button !== 0 || zoom !== 1 || activeTurn) return;
+  const sheet = event.target.closest('.sheet:not(.sheet-blank)');
+  if (!sheet) return;
+  const box = sheet.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const single = narrow.matches;
+  const direction = single ? (x < .5 ? -1 : 1) : (sheet === ui.book.firstElementChild ? -1 : 1);
+  const edge = direction > 0 ? 1 - x : x;
+  if (edge > .27) return;
+  const target = adjacent(direction);
+  if (!target) return;
+  const anchor = (event.clientY - box.top) / box.height;
+  const turn = beginTurn(direction, target, anchor);
+  if (!turn) return;
+  event.preventDefault();
+  turn.pointer = event.pointerId;
+  turn.startX = event.clientX;
+  turn.startY = event.clientY;
+  turn.started = performance.now();
+  ui.viewport.setPointerCapture(event.pointerId);
+  ui.viewport.classList.add('is-dragging');
+});
+
+ui.viewport.addEventListener('pointermove', event => {
+  const turn = activeTurn;
+  if (!turn || turn.settling || event.pointerId !== turn.pointer) return;
+  const distance = (turn.startX - event.clientX) * turn.direction;
+  if (distance < 3 && turn.progress === 0) return;
+  turn.progress = Math.max(0, Math.min(.98, distance / (turn.source.w * 1.68)));
+  turn.angle = Math.max(-.55, Math.min(.55, (turn.startY - event.clientY) / (turn.source.h * .57)));
+  queuePaint(turn);
+});
+
+function releaseDrag(event, cancelled) {
+  const turn = activeTurn;
+  if (!turn || turn.settling || event.pointerId !== turn.pointer) return;
+  const distance = (turn.startX - event.clientX) * turn.direction;
+  const quick = distance > 34 && performance.now() - turn.started < 240;
+  ui.viewport.classList.remove('is-dragging');
+  if (!turn.progress) stopTurn();
+  else settleTurn(turn, !cancelled && (turn.progress > .23 || quick));
+}
+
+ui.viewport.addEventListener('pointerup', event => releaseDrag(event, false));
+ui.viewport.addEventListener('pointercancel', event => releaseDrag(event, true));
+ui.viewport.addEventListener('lostpointercapture', event => releaseDrag(event, true));
 
 async function openPdf(url, { file, label, initialPage = 1 } = {}) {
   const request = ++opening;
@@ -188,7 +357,9 @@ async function openPdf(url, { file, label, initialPage = 1 } = {}) {
     const document = await task.promise;
     if (request !== opening) return false;
     drawing++;
+    stopTurn();
     cancelDrawing();
+    spreads.clear();
     pdf = document;
     if (previousDocument) void previousDocument.destroy().catch(() => {});
     if (localUrl) URL.revokeObjectURL(localUrl);
@@ -201,7 +372,7 @@ async function openPdf(url, { file, label, initialPage = 1 } = {}) {
     ui.download.hidden = false;
     ui.publish.hidden = !file;
     ui.book.replaceChildren();
-    go(initialPage, 0, false);
+    go(initialPage, false);
     return true;
   } catch (error) {
     if (request !== opening) return false;
@@ -249,8 +420,8 @@ ui.file.addEventListener('change', () => {
   ui.file.value = '';
   void loadLocal(file);
 });
-for (const id of ['prev', 'stage-prev']) ui[id].addEventListener('click', () => step(-1));
-for (const id of ['next', 'stage-next']) ui[id].addEventListener('click', () => step(1));
+ui.prev.addEventListener('click', () => step(-1));
+ui.next.addEventListener('click', () => step(1));
 ui.out.addEventListener('click', () => setZoom(zoom / 1.35));
 ui.in.addEventListener('click', () => setZoom(zoom * 1.35));
 ui.fit.addEventListener('click', () => setZoom(1));
@@ -271,6 +442,10 @@ ui.fullscreen.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', updateFullscreen);
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && activeTurn?.pointer != null && !activeTurn.settling) {
+    settleTurn(activeTurn, false);
+    return;
+  }
   if (event.key === 'Escape' && ui.reader.classList.contains('expanded')) {
     ui.reader.classList.remove('expanded');
     updateFullscreen();
@@ -299,10 +474,10 @@ ui.viewport.addEventListener('touchend', event => {
     step(dx < 0 ? 1 : -1);
   }
 }, { passive: false });
-window.addEventListener('hashchange', () => { if (!localFile) go(hashPage(), 0, false); });
+window.addEventListener('hashchange', () => { if (!localFile) go(hashPage(), false); });
 new ResizeObserver(() => {
   cancelAnimationFrame(scheduledDraw);
-  scheduledDraw = requestAnimationFrame(() => draw());
+  scheduledDraw = requestAnimationFrame(() => { stopTurn(); void draw(); });
 }).observe(ui.viewport);
 
 void loadDefault();
