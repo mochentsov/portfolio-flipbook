@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Архитектурное портфолио в формате цифровой книги.">
+  <meta name="theme-color" content="#f6f5f2">
+  <title>Архитектурное портфолио · Антон Моченцов</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./reader.css">
+  <script type="module" src="./reader.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="identity"><span class="mark" aria-hidden="true"></span><span>Антон Моченцов</span></div>
+    <button id="open" class="open" type="button">Открыть свой PDF</button>
+    <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">Архитектурное<br>портфолио</h1>
+      <p id="edition" class="edition">Цифровая книга</p>
+    </section>
+    <section id="reader" class="reader" aria-label="Просмотр портфолио">
+      <div id="stage" class="stage">
+        <div id="viewport" class="viewport" tabindex="0" aria-label="Страницы книги">
+          <div class="book-space"><div id="book" class="book"></div></div>
+        </div>
+        <button id="stage-prev" class="stage-nav stage-prev" type="button" aria-label="Предыдущая страница" disabled>‹</button>
+        <button id="stage-next" class="stage-nav stage-next" type="button" aria-label="Следующая страница" disabled>›</button>
+        <p id="loading" class="message" role="status">Открываем книгу…</p>
+      </div>
+      <div class="toolbar" role="group" aria-label="Управление книгой">
+        <div class="toolbar-group turns">
+          <button id="prev" type="button" class="tool turn" aria-label="Предыдущая страница" title="Предыдущая страница" disabled>‹</button>
+          <form id="jump" class="jump">
+            <label class="sr-only" for="page">Номер страницы</label>
+            <input id="page" type="text" inputmode="numeric" pattern="[0-9]+" size="3" value="1" autocomplete="off" disabled>
+            <span id="total" aria-hidden="true">/ —</span>
+          </form>
+          <button id="next" type="button" class="tool turn" aria-label="Следующая страница" title="Следующая страница" disabled>›</button>
+        </div>
+        <div class="toolbar-group">
+          <button id="out" class="tool" type="button" aria-label="Уменьшить" title="Уменьшить" disabled>−</button>
+          <button id="fit" class="tool percent" type="button" aria-label="Вписать страницу" title="Вписать страницу" disabled>100%</button>
+          <button id="in" class="tool" type="button" aria-label="Увеличить" title="Увеличить" disabled>+</button>
+        </div>
+        <button id="fullscreen" class="tool fullscreen" type="button" aria-label="Полноэкранный режим" title="Полноэкранный режим" disabled><span aria-hidden="true">⛶</span></button>
+      </div>
+      <p id="announcement" class="sr-only" aria-live="polite"></p>
+    </section>
+    <footer>
+      <span class="desktop-hint">Листайте стрелками клавиатуры или свайпом</span>
+      <span class="mobile-hint">Листайте свайпом</span>
+      <a id="download" href="./demo.pdf" download hidden>Скачать PDF</a>
+    </footer>
+    <aside id="publish" class="publish" hidden>
+      Для публикации сохраните файл под именем <code>portfolio.pdf</code>.
+      <a href="https://github.com/mochentsov/portfolio-flipbook/upload/main/docs" target="_blank" rel="noopener">Загрузить на GitHub</a>
+    </aside>
+  </main>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <noscript>Для просмотра книги включите JavaScript.</noscript>
+</body>
+</html>
