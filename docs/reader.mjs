@@ -62,8 +62,8 @@ function cancelDrawing() {
 }
 
 async function makeSheet(source, base, scale, index) {
-  const width = Math.max(1, Math.floor(base.width * scale));
-  const height = Math.max(1, Math.floor(base.height * scale));
+  const width = Math.max(1, base.width * scale);
+  const height = Math.max(1, base.height * scale);
   const density = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(7500000 / (width * height)));
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
@@ -75,9 +75,11 @@ async function makeSheet(source, base, scale, index) {
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Страница ' + index);
   sheet.append(canvas);
+  const viewport = source.getViewport({ scale });
   const task = source.render({
     canvas,
-    viewport: source.getViewport({ scale: canvas.width / base.width }),
+    viewport,
+    transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
   });
   renderTasks.add(task);
   try {
@@ -281,19 +283,22 @@ document.addEventListener('keydown', event => {
 });
 
 let swipeStart = null;
-ui.viewport.addEventListener('pointerdown', event => {
-  if (event.pointerType === 'touch' && event.isPrimary && zoom === 1) {
-    swipeStart = { x: event.clientX, y: event.clientY };
-  }
-});
-ui.viewport.addEventListener('pointercancel', () => { swipeStart = null; });
-ui.viewport.addEventListener('pointerup', event => {
-  if (!swipeStart || event.pointerType !== 'touch' || !event.isPrimary) return;
-  const dx = event.clientX - swipeStart.x;
-  const dy = event.clientY - swipeStart.y;
+ui.viewport.addEventListener('touchstart', event => {
+  const touch = event.touches[0];
+  swipeStart = zoom === 1 && event.touches.length === 1 ? touch : null;
+}, { passive: true });
+ui.viewport.addEventListener('touchcancel', () => { swipeStart = null; });
+ui.viewport.addEventListener('touchend', event => {
+  const touch = event.changedTouches[0];
+  if (!swipeStart || touch.identifier !== swipeStart.identifier) return;
+  const dx = touch.clientX - swipeStart.clientX;
+  const dy = touch.clientY - swipeStart.clientY;
   swipeStart = null;
-  if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.45) step(dx < 0 ? 1 : -1);
-});
+  if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+    if (event.cancelable) event.preventDefault();
+    step(dx < 0 ? 1 : -1);
+  }
+}, { passive: false });
 window.addEventListener('hashchange', () => { if (!localFile) go(hashPage(), 0, false); });
 new ResizeObserver(() => {
   cancelAnimationFrame(scheduledDraw);

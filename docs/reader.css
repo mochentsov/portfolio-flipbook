@@ -15,7 +15,7 @@
 body { margin: 0; }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
-button { cursor: pointer; color: inherit; }
+button { cursor: pointer; color: inherit; touch-action: manipulation; }
 button:disabled { cursor: default; opacity: .38; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .masthead {
