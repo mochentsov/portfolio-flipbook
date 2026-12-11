@@ -76,7 +76,9 @@ function createProgram(gl) {
 }
 
 export function createGpuCurl(canvas) {
-  const gl = canvas.getContext('webgl', { alpha: true, antialias: true });
+  const gl = canvas.getContext('webgl', {
+    alpha: true, antialias: true, failIfMajorPerformanceCaveat: true,
+  });
   if (!gl) return null;
   const program = createProgram(gl);
   if (!program) return null;

@@ -1,5 +1,5 @@
 import { foldModel, paintTurn } from './paper-turn.mjs?v=5';
-import { createGpuCurl } from './paper-gpu.mjs?v=4';
+import { createGpuCurl } from './paper-gpu.mjs?v=5';
 import { playIntroNetwork } from './intro-network.mjs?v=2';
 
 const vendor = new URL('./vendor/', import.meta.url);
@@ -14,7 +14,7 @@ const spreads = new Map();
 let activeTurn = null;
 let pendingGrab = null;
 let gpuCurl;
-let preferCanvasCurl = navigator.vendor.startsWith('Apple') && /AppleWebKit/.test(navigator.userAgent);
+let preferCanvasCurl = navigator.vendor.startsWith('Apple') && navigator.platform.startsWith('Win');
 let pdf = null;
 let previews = null;
 let pdfLibrary = null;
