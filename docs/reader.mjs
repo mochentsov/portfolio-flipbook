@@ -641,10 +641,8 @@ async function matchPreviews(pdfResponse) {
         !Number.isSafeInteger(edition.sample) || edition.sample < 1 || edition.sample > 65536 ||
         !edition.pages.length || !edition.edges.every(edge => Number.isFinite(edge) && edge > 0)) return null;
     const sample = Math.min(edition.sample, bytes);
-    const entityTag = pdfResponse.headers.get('ETag');
     const readRange = async (start, end) => {
       const headers = { Range: 'bytes=' + start + '-' + end };
-      if (entityTag && !entityTag.startsWith('W/')) headers['If-Range'] = entityTag;
       const partial = await fetch(publishedFile, { headers, cache: 'no-cache' });
       if (partial.status !== 206 || partial.headers.get('Content-Range') !== 'bytes ' + start + '-' + end + '/' + bytes) {
         await partial.body?.cancel();
