@@ -123,7 +123,7 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
 .mobile-hint { display: none; }
 .notice { position: fixed; z-index: 10; bottom: 1rem; right: 1rem; max-width: calc(100% - 2rem); margin: 0; background: var(--ink); color: white; padding: .85rem 1rem; border-radius: .25rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   .masthead { padding-inline: 4%; gap: .3rem; }
   .masthead-brand { flex-direction: column; align-items: start; gap: .32rem; }
   .identity { font-size: .94rem; }
@@ -148,9 +148,10 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
   .desktop-hint { display: none; }
   .mobile-hint { display: inline; }
 }
-@media (max-width: 1180px) {
-  .contact { padding: 0; }
-  .contact span { display: none; }
+@media (max-width: 480px) {
+  .masthead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .48rem .3rem; }
+  .masthead-brand { grid-column: 1 / -1; }
+  .contacts { margin-left: 0; }
 }
 @media (min-width: 700px) and (max-width: 1050px) {
   .intro { flex-direction: column; align-items: start; gap: .5rem; }
