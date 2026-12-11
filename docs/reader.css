@@ -51,7 +51,7 @@ h1 { margin: 0; font-size: clamp(1.35rem, 5.85vw, 5.2rem); font-weight: 660; lin
 .mobile-tip { display: none; }
 .reader { overflow: clip; background: var(--stage); border: 1px solid #dcd8cf; border-radius: .85rem; }
 .stage { position: relative; height: clamp(350px, calc(100svh - 352px), 810px); background: radial-gradient(ellipse at 48% 42%, #efede8, var(--stage) 77%); }
-.reader-ready { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
+.reader-ready { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
 .reader-ready main { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .reader-ready .intro, .reader-ready footer { display: none; }
 .reader-ready .reader { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 0; border-radius: 0; }
