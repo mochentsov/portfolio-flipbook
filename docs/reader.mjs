@@ -1,6 +1,6 @@
 import { foldModel, paintTurn } from './paper-turn.mjs?v=4';
 import { createGpuCurl } from './paper-gpu.mjs?v=4';
-import { createCssCurl } from './paper-css.mjs?v=4';
+import { createCssCurl } from './paper-css.mjs?v=5';
 
 const vendor = new URL('./vendor/', import.meta.url);
 
@@ -361,9 +361,10 @@ function stopTurn() {
   pendingGrab = null;
   if (grab && ui.viewport.hasPointerCapture(grab.pointer)) ui.viewport.releasePointerCapture(grab.pointer);
   if (!activeTurn) return;
-  const { pointer, frame } = activeTurn;
+  const { pointer, frame, nativeAnimations } = activeTurn;
   activeTurn = null;
   cancelAnimationFrame(frame);
+  nativeAnimations?.forEach(animation => animation.cancel());
   if (pointer != null && ui.viewport.hasPointerCapture(pointer)) ui.viewport.releasePointerCapture(pointer);
   ui.viewport.classList.remove('is-turning', 'is-dragging');
   ui.curl.hidden = true;
@@ -424,23 +425,40 @@ function settleTurn(turn, complete) {
   const finish = complete ? 1 : 0;
   const duration = reducedMotion.matches ? 0 : (complete ? 220 + 400 * (1 - from) : 180 + 200 * from);
   turn.settling = true;
-  const animate = async now => {
-    if (activeTurn !== turn) return;
-    const elapsed = duration ? Math.min(1, (now - start) / duration) : 1;
+  const at = elapsed => {
     const eased = from === 0 && complete
       ? elapsed * elapsed * (3 - 2 * elapsed)
       : 1 - (1 - elapsed) ** 3;
-    turn.progress = from + (finish - from) * eased;
-    turn.angle = initialAngle * (1 - eased) + (from === 0 && complete ? Math.sin(Math.PI * eased) * -.16 : 0);
+    const progress = from + (finish - from) * eased;
+    const angle = initialAngle * (1 - eased) + (from === 0 && complete ? Math.sin(Math.PI * eased) * -.16 : 0);
+    return { progress, angle };
+  };
+  const end = async () => {
+    if (activeTurn !== turn) return;
+    if (complete) {
+      await turn.ready;
+      if (activeTurn === turn) await go(turn.target);
+    } else stopTurn();
+  };
+  if (duration && preferCssCurl && turn.underneath && turn.source.image instanceof HTMLImageElement && Element.prototype.animate) {
+    paint(turn);
+    if (turn.css) {
+      turn.nativeAnimations = turn.css.settle(duration, elapsed => {
+        const { progress, angle } = at(elapsed);
+        return { progress, model: foldModel(turn.source, turn.surface.height, progress, angle, turn.anchor) };
+      });
+      void Promise.allSettled(turn.nativeAnimations.map(animation => animation.finished)).then(end);
+      return;
+    }
+  }
+  const animate = now => {
+    if (activeTurn !== turn) return;
+    const elapsed = duration ? Math.min(1, (now - start) / duration) : 1;
+    Object.assign(turn, at(elapsed));
     if (elapsed < 1) {
       paint(turn);
       turn.frame = requestAnimationFrame(animate);
-    } else if (complete) {
-      await turn.ready;
-      if (activeTurn === turn) await go(turn.target);
-    } else {
-      stopTurn();
-    }
+    } else void end();
   };
   turn.frame = requestAnimationFrame(animate);
 }

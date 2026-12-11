@@ -64,6 +64,7 @@ h1 { margin: 0; font-size: clamp(1.35rem, 5.85vw, 5.2rem); font-weight: 660; lin
 .curl-leaf, .curl-slice { transform-origin: 0 0; }
 .curl-slice { height: 100%; overflow: hidden; background: #fffefa; will-change: transform; }
 .curl-art, .curl-shade { inset: 0; background-repeat: no-repeat; }
+.curl-reverse { background-color: #fffefa; will-change: opacity; }
 .curl-shade { background: #362d25; will-change: opacity; }
 .viewport.is-turning .book { opacity: 0; }
 .viewport.is-dragging, .viewport.is-dragging .sheet { cursor: grabbing; }
