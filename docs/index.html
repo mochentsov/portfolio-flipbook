@@ -7,26 +7,36 @@
   <meta name="theme-color" content="#f6f5f2">
   <title>Архитектурное портфолио · Антон Моченцов</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./reader.css?v=2">
-  <script type="module" src="./reader.mjs?v=2"></script>
+  <link rel="stylesheet" href="./reader.css?v=4">
+  <script type="module" src="./reader.mjs?v=4"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="identity"><span class="mark" aria-hidden="true"></span><span>Антон Моченцов</span></div>
+    <nav class="contacts" aria-label="Контакты">
+      <a href="https://t.me/mochentsov" aria-label="Telegram @mochentsov" title="Telegram @mochentsov"><span class="telegram-mark" aria-hidden="true"></span><span>@mochentsov</span></a>
+      <a href="mailto:mochencov3@gmail.com" aria-label="Почта mochencov3@gmail.com" title="mochencov3@gmail.com"><span class="email-mark" aria-hidden="true"></span><span>mochencov3@gmail.com</span></a>
+    </nav>
     <button id="open" class="open" type="button">Открыть свой PDF</button>
     <input id="file" type="file" accept=".pdf,application/pdf" hidden>
   </header>
   <main>
     <section class="intro" aria-labelledby="title">
-      <h1 id="title">Архитектурное<br>портфолио</h1>
+      <h1 id="title">Архитектурное портфолио</h1>
       <p id="edition" class="edition">Цифровая книга</p>
     </section>
+    <aside id="mobile-tip" class="mobile-tip" aria-label="Рекомендация по просмотру">
+      <p>Рекомендую смотреть портфолио на компьютере. На телефоне поверните экран горизонтально.</p>
+      <button id="close-tip" type="button" aria-label="Скрыть рекомендацию" title="Скрыть рекомендацию">×</button>
+    </aside>
     <section id="reader" class="reader" aria-label="Просмотр портфолио">
       <div id="stage" class="stage">
         <div id="viewport" class="viewport" tabindex="0" aria-label="Страницы книги">
           <div class="book-space"><div id="book" class="book"></div></div>
         </div>
         <canvas id="curl" class="curl" aria-hidden="true" hidden></canvas>
+        <canvas id="curl-gpu" class="curl" aria-hidden="true" hidden></canvas>
+        <div id="curl-css" class="curl curl-css" aria-hidden="true" hidden></div>
         <p id="loading" class="message" role="status">Открываем книгу…</p>
       </div>
       <div class="toolbar" role="group" aria-label="Управление книгой">
@@ -55,7 +65,7 @@
       <p id="announcement" class="sr-only" aria-live="polite"></p>
     </section>
     <footer>
-      <span class="desktop-hint">Потяните за внешний край страницы или нажмите стрелку на клавиатуре</span>
+      <span class="desktop-hint">Перетащите страницу мышью или воспользуйтесь стрелками</span>
       <span class="mobile-hint">Листайте свайпом</span>
     </footer>
     <aside id="publish" class="publish" hidden>

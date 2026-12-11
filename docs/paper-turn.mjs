@@ -5,31 +5,23 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export function paintTurn(surface, current, target, progress, angle, anchor) {
   const { ctx, width, height } = surface;
   const { source, hold, under, back, direction } = current;
+  if (!surface.base || surface.target !== target) {
+    surface.base ??= Object.assign(document.createElement('canvas'), {
+      width: Math.ceil(width), height: Math.ceil(height),
+    });
+    const base = surface.base.getContext('2d');
+    base.clearRect(0, 0, width, height);
+    drawPage(base, hold);
+    drawPage(base, target?.[under]);
+    surface.target = target;
+  }
   ctx.clearRect(0, 0, width, height);
-  drawPage(ctx, hold);
-  drawPage(ctx, target?.[under]);
+  ctx.drawImage(surface.base, 0, 0);
   const reverse = target?.[back];
   const { x, y, w, h, image } = source;
   const hinge = direction > 0 ? x : x + w;
-  const radius = Math.max(.001, w * Math.min(.13, progress * .72, (1 - progress) * .64));
-  const normal = { x: Math.cos(angle), y: Math.sin(angle) };
-  const origin = { x: 0, y: anchor * h };
-  const corners = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
-  const limits = corners.map(point => projection(point, normal, origin));
-  const minimum = Math.min(...limits);
-  const maximum = Math.max(...limits);
-  const fold = maximum * (1 - progress) - Math.PI * radius / 2 + minimum * progress;
-  const tail = fold + Math.PI * radius;
-  const project = distance => {
-    if (distance <= fold) return distance;
-    if (distance >= tail) return fold - (distance - tail);
-    return fold + radius * Math.sin((distance - fold) / radius);
-  };
-  // Keep the lifted corner within the reading area when the pointer strays
-  // vertically. The fold still varies diagonally across the sheet.
-  const lift = Math.abs((project(maximum) - maximum) * normal.y);
-  const clearance = normal.y > 0 ? y : height - y - h;
-  const vertical = Math.min(1, Math.max(0, clearance - 3) / Math.max(.001, lift));
+  const { radius, normal, origin, corners, minimum, maximum, fold, tail, project, vertical } =
+    foldModel(source, height, progress, angle, anchor);
 
   ctx.save();
   ctx.translate(hinge, y);
@@ -65,12 +57,22 @@ export function paintTurn(surface, current, target, progress, angle, anchor) {
     ctx.fillRect(0, 0, w, h);
     const texture = flipped ? reverse?.image : image;
     if (texture) {
+      const mirrored = (direction < 0) !== flipped;
+      const minX = Math.min(...polygon.map(point => point.x));
+      const maxX = Math.max(...polygon.map(point => point.x));
+      const top = Math.min(...polygon.map(point => point.y));
+      const left = mirrored ? w - maxX : minX;
+      const width = maxX - minX;
+      const height = Math.max(...polygon.map(point => point.y)) - top;
+      const scaleX = (texture.naturalWidth || texture.width) / w;
+      const scaleY = (texture.naturalHeight || texture.height) / h;
       ctx.save();
-      if ((direction < 0) !== flipped) {
+      if (mirrored) {
         ctx.translate(w, 0);
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(texture, 0, 0, w, h);
+      ctx.drawImage(texture, left * scaleX, top * scaleY, width * scaleX, height * scaleY,
+        left, top, width, height);
       ctx.restore();
     }
     if (shade) {
@@ -81,7 +83,7 @@ export function paintTurn(surface, current, target, progress, angle, anchor) {
   };
 
   paintBand(minimum, Math.min(maximum, fold) + .25, false);
-  const count = 36;
+  const count = Math.min(28, 16 + 2 * Math.floor(radius / 10));
   for (let index = 0; index < count; index++) {
     const start = fold + (tail - fold) * index / count;
     const end = fold + (tail - fold) * (index + 1) / count;
@@ -96,6 +98,29 @@ export function paintTurn(surface, current, target, progress, angle, anchor) {
   }
   paintBand(Math.max(minimum, tail - .25), maximum, true, 'rgba(87,66,44,.045)');
   ctx.restore();
+}
+
+export function foldModel(source, height, progress, angle, anchor) {
+  const { y, w, h } = source;
+  const radius = Math.max(.001, w * Math.min(.13, progress * .72, (1 - progress) * .64));
+  const normal = { x: Math.cos(angle), y: Math.sin(angle) };
+  const origin = { x: 0, y: anchor * h };
+  const corners = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+  const limits = corners.map(point => projection(point, normal, origin));
+  const minimum = Math.min(...limits);
+  const maximum = Math.max(...limits);
+  const fold = maximum * (1 - progress) - Math.PI * radius / 2 + minimum * progress;
+  const tail = fold + Math.PI * radius;
+  const project = distance => {
+    if (distance <= fold) return distance;
+    if (distance >= tail) return fold - (distance - tail);
+    return fold + radius * Math.sin((distance - fold) / radius);
+  };
+  // Keep the lifted corner within the stage when the pointer strays vertically.
+  const lift = Math.abs((project(maximum) - maximum) * normal.y);
+  const clearance = normal.y > 0 ? y : height - y - h;
+  const vertical = Math.min(1, Math.max(0, clearance - 3) / Math.max(.001, lift));
+  return { radius, normal, origin, corners, minimum, maximum, fold, tail, project, vertical };
 }
 
 function projection(point, normal, origin) {

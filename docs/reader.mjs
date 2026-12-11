@@ -1,18 +1,23 @@
-import { getDocument, GlobalWorkerOptions } from './vendor/pdf.mjs';
-import { paintTurn } from './paper-turn.mjs';
+import { foldModel, paintTurn } from './paper-turn.mjs?v=4';
+import { createGpuCurl } from './paper-gpu.mjs?v=4';
+import { createCssCurl } from './paper-css.mjs?v=4';
 
 const vendor = new URL('./vendor/', import.meta.url);
-GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', vendor).href;
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const narrow = matchMedia('(max-width: 699px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const publishedFile = new URL('./portfolio.pdf', document.baseURI);
 const demoFile = new URL('./demo.pdf', document.baseURI);
-const renderTasks = new Set();
+const previewFolder = new URL('./preview/', document.baseURI);
 const spreads = new Map();
 let activeTurn = null;
+let pendingGrab = null;
+let gpuCurl;
+let preferCssCurl = navigator.vendor.startsWith('Apple') && /AppleWebKit/.test(navigator.userAgent);
 let pdf = null;
+let previews = null;
+let pdfLibrary = null;
 let loadingTask = null;
 let opening = 0;
 let drawing = 0;
@@ -22,6 +27,30 @@ let localFile = false;
 let localUrl = null;
 let noticeTimer;
 let scheduledDraw;
+let firstPageReady = false;
+let introTimeElapsed = false;
+function finishIntro() {
+  if (!firstPageReady || !introTimeElapsed || document.body.classList.contains('reader-ready')) return;
+  if (activeTurn || pendingGrab) {
+    setTimeout(finishIntro, 140);
+    return;
+  }
+  document.body.classList.add('reader-ready');
+}
+setTimeout(() => {
+  introTimeElapsed = true;
+  finishIntro();
+}, 5000);
+
+function installMobileTip() {
+  const key = 'portfolio-mobile-tip-dismissed';
+  try { ui['mobile-tip'].hidden = sessionStorage.getItem(key) === '1'; } catch {}
+  ui['close-tip'].addEventListener('click', () => {
+    ui['mobile-tip'].hidden = true;
+    try { sessionStorage.setItem(key, '1'); } catch {}
+    ui.viewport.focus({ preventScroll: true });
+  });
+}
 
 function notify(message) {
   clearTimeout(noticeTimer);
@@ -70,18 +99,38 @@ function updateControls(pages) {
 }
 
 function cancelDrawing() {
-  for (const task of renderTasks) task.cancel();
-  renderTasks.clear();
+  for (const entry of spreads.values()) entry.controller.abort();
+  spreads.clear();
 }
 
-async function makeSheet(source, base, scale, index) {
-  const width = Math.max(1, base.width * scale);
-  const height = Math.max(1, base.height * scale);
-  const density = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(7500000 / (width * height)));
+function sheetElement(base, scale) {
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
-  sheet.style.width = width + 'px';
-  sheet.style.height = height + 'px';
+  sheet.style.width = Math.max(1, base.width * scale) + 'px';
+  sheet.style.height = Math.max(1, base.height * scale) + 'px';
+  return sheet;
+}
+
+async function makePreview(edition, base, scale, index) {
+  const sheet = sheetElement(base, scale);
+  const size = Math.max(base.width, base.height) * scale * Math.min(devicePixelRatio || 1, zoom > 1 ? 2 : 1.5);
+  const resolution = edition.edges.findIndex(edge => edge >= size);
+  const suffix = ['', '-detail', '-zoom'][resolution < 0 ? edition.edges.length - 1 : resolution];
+  const image = new Image();
+  image.alt = 'Страница ' + index;
+  image.draggable = false;
+  image.src = new URL(edition.sampleHash.slice(0, 16) + '/' + index + suffix + '.webp', previewFolder).href;
+  await image.decode();
+  sheet.append(image);
+  return sheet;
+}
+
+async function makeSheet(source, base, scale, index, signal) {
+  signal.throwIfAborted();
+  const width = Math.max(1, base.width * scale);
+  const height = Math.max(1, base.height * scale);
+  const density = Math.min(devicePixelRatio || 1, 1.6, Math.sqrt(4400000 / (width * height)));
+  const sheet = sheetElement(base, scale);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * density));
   canvas.height = Math.max(1, Math.round(height * density));
@@ -94,27 +143,55 @@ async function makeSheet(source, base, scale, index) {
     viewport,
     transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
   });
-  renderTasks.add(task);
+  let frame = 0;
+  task.onContinue = resume => { frame = requestAnimationFrame(resume); };
+  const abort = () => {
+    cancelAnimationFrame(frame);
+    task.cancel();
+  };
+  signal.addEventListener('abort', abort, { once: true });
   try {
     await task.promise;
   } finally {
-    renderTasks.delete(task);
+    signal.removeEventListener('abort', abort);
   }
   return sheet;
+}
+
+function spreadKey(at) {
+  return [slots(at).join(','), ui.viewport.clientWidth, ui.viewport.clientHeight, zoom].join('/');
 }
 
 function prepareSpread(at) {
   const numbers = slots(at);
   const width = ui.viewport.clientWidth;
   const height = ui.viewport.clientHeight;
-  const key = [numbers.join(','), width, height, zoom].join('/');
-  if (spreads.has(key)) return spreads.get(key);
-  const document = pdf;
+  const key = spreadKey(at);
+  const existing = spreads.get(key);
+  if (existing) {
+    spreads.delete(key);
+    spreads.set(key, existing);
+    return existing.promise;
+  }
+  const original = pdf;
+  const edition = previews;
   const displayZoom = zoom;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const entry = { controller, pending: true };
   const promise = (async () => {
-    const sources = await Promise.all(numbers.map(number => number && document.getPage(number)));
-    const fallback = sources.find(Boolean).getViewport({ scale: 1 });
-    const sizes = sources.map(source => source?.getViewport({ scale: 1 }) || fallback);
+    const sources = edition ? null : await Promise.all(numbers.map(number => number && original.getPage(number)));
+    const dimensions = edition
+      ? numbers.map(number => number && edition.pages[number - 1])
+      : sources.map(source => {
+        const area = source && source.getViewport({ scale: 1 });
+        return area && [area.width, area.height];
+      });
+    const fallback = dimensions.find(Boolean);
+    const sizes = dimensions.map(size => {
+      const [width, height] = size || fallback;
+      return { width, height };
+    });
     const totalWidth = sizes.reduce((sum, size) => sum + size.width, 0);
     const maxHeight = Math.max(...sizes.map(size => size.height));
     const margin = numbers.length === 1 ? 24 : 70;
@@ -122,19 +199,34 @@ function prepareSpread(at) {
       Math.max(1, width - margin) / totalWidth,
       Math.max(1, height - 28) / maxHeight,
     );
-    return Promise.all(sources.map((source, index) => {
-      if (source) return makeSheet(source, sizes[index], scale, numbers[index]);
-      const spacer = window.document.createElement('div');
-      spacer.className = 'sheet sheet-blank';
-      spacer.style.width = sizes[index].width * scale + 'px';
-      spacer.style.height = sizes[index].height * scale + 'px';
+    const makeSlot = (size, index) => {
+      if (numbers[index]) {
+        if (edition) return makePreview(edition, size, scale, numbers[index]);
+        return makeSheet(sources[index], size, scale, numbers[index], signal);
+      }
+      const spacer = sheetElement(size, scale);
+      spacer.classList.add('sheet-blank');
       spacer.setAttribute('aria-hidden', 'true');
       return spacer;
-    }));
+    };
+    if (edition) return Promise.all(sizes.map(makeSlot));
+    const sheets = [];
+    for (let index = 0; index < sizes.length; index++) {
+      sheets.push(await makeSlot(sizes[index], index));
+    }
+    return sheets;
   })();
-  spreads.set(key, promise);
-  if (spreads.size > 5) spreads.delete(spreads.keys().next().value);
-  promise.catch(() => { if (spreads.get(key) === promise) spreads.delete(key); });
+  entry.promise = promise;
+  spreads.set(key, entry);
+  const limit = edition ? (displayZoom > 1 ? 3 : 5) : 2;
+  while (spreads.size > limit) {
+    const [oldKey, old] = spreads.entries().next().value;
+    old.controller.abort();
+    spreads.delete(oldKey);
+  }
+  promise.then(() => { entry.pending = false; }, () => {
+    if (spreads.get(key) === entry) spreads.delete(key);
+  });
   return promise;
 }
 
@@ -144,6 +236,18 @@ async function draw(resetScroll = false) {
   const pages = slots().filter(Boolean);
   updateControls(pages);
   ui.viewport.classList.toggle('is-zoomed', zoom > 1);
+  if (!previews) {
+    const key = spreadKey(page);
+    for (const [otherKey, entry] of spreads) {
+      if (entry.pending && otherKey !== key) {
+        entry.controller.abort();
+        spreads.delete(otherKey);
+      }
+    }
+  }
+  const statusTimer = setTimeout(() => {
+    if (revision === drawing) message('Загружаем страницы…');
+  }, 175);
   try {
     const sheets = await prepareSpread(page);
     if (revision !== drawing) return;
@@ -152,16 +256,25 @@ async function draw(resetScroll = false) {
     ui.book.dataset.page = String(page);
     if (resetScroll || zoom === 1) ui.viewport.scrollTo(0, 0);
     message('');
-    if (zoom === 1) {
+    firstPageReady = true;
+    finishIntro();
+    if (previews && zoom === 1 && !activeTurn) {
       for (const direction of [-1, 1]) {
         const target = adjacent(direction);
         if (target) void prepareSpread(target).catch(() => {});
       }
     }
   } catch (error) {
-    if (revision !== drawing || error?.name === 'RenderingCancelledException') return;
+    if (revision !== drawing || error?.name === 'RenderingCancelledException' || error?.name === 'AbortError') return;
+    if (previews) {
+      const fallbackUrl = ui.download.href;
+      if (await openPdf(fallbackUrl, { label: ui.edition.textContent, initialPage: page, initialZoom: zoom })) return;
+      if (revision !== drawing) return;
+    }
     message('Не удалось показать страницу. Попробуйте соседнюю или скачайте PDF.');
     console.error(error);
+  } finally {
+    clearTimeout(statusTimer);
   }
 }
 
@@ -202,40 +315,51 @@ function beginTurn(direction, target, anchor) {
   const stage = ui.stage.getBoundingClientRect();
   const sheets = [...ui.book.children].map(element => {
     const rect = element.getBoundingClientRect();
-    return { x: rect.left - stage.left, y: rect.top - stage.top, w: rect.width, h: rect.height, image: element.querySelector('canvas') };
+    return { x: rect.left - stage.left, y: rect.top - stage.top, w: rect.width, h: rect.height, image: element.querySelector('canvas, img') };
   });
   const slot = direction > 0 ? sheets.length - 1 : 0;
   const source = sheets[slot];
   if (!source?.image) return null;
   const ctx = ui.curl.getContext('2d');
   if (!ctx) return null;
-  const density = Math.min(devicePixelRatio || 1, 2);
-  ui.curl.width = Math.round(stage.width * density);
-  ui.curl.height = Math.round(stage.height * density);
-  ctx.setTransform(density, 0, 0, density, 0, 0);
+  const canUseCss = source.image instanceof HTMLImageElement;
+  if ((!preferCssCurl || !canUseCss) && gpuCurl === undefined) {
+    try { gpuCurl = createGpuCurl(ui['curl-gpu']); }
+    catch { gpuCurl = null; }
+  }
+  const density = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1 : 1.4);
+  if (gpuCurl && (!preferCssCurl || !canUseCss)) {
+    ui['curl-gpu'].width = Math.round(stage.width * density);
+    ui['curl-gpu'].height = Math.round(stage.height * density);
+  }
   const opposite = sheets.length === 2 ? 1 - slot : -1;
   const turn = {
     direction, source, target, anchor, progress: 0, angle: 0, frame: 0,
-    surface: { ctx, width: stage.width, height: stage.height },
+    slowFrames: 0,
+    surface: { ctx, width: stage.width, height: stage.height, density },
     hold: sheets[opposite], under: slot, back: opposite,
   };
-  turn.ready = prepareSpread(target).then(elements => {
+  const targetSpread = previews ? prepareSpread(target) : spreads.get(spreadKey(target))?.promise;
+  turn.ready = targetSpread?.then(elements => {
     const sizes = elements.map(element => [parseFloat(element.style.width), parseFloat(element.style.height)]);
     const width = sizes.reduce((sum, size) => sum + size[0], 0);
     let x = (stage.width - width) / 2;
     turn.underneath = elements.map((element, index) => {
       const [w, h] = sizes[index];
-      const area = { x, y: (stage.height - h) / 2, w, h, image: element.querySelector('canvas') };
+      const area = { x, y: (stage.height - h) / 2, w, h, image: element.querySelector('canvas, img') };
       x += w;
       return area;
     });
-    if (activeTurn === turn && turn.progress > 0) queuePaint(turn);
+    if (activeTurn === turn && !turn.settling && turn.progress > 0) queuePaint(turn);
   }).catch(() => {});
   activeTurn = turn;
   return turn;
 }
 
 function stopTurn() {
+  const grab = pendingGrab;
+  pendingGrab = null;
+  if (grab && ui.viewport.hasPointerCapture(grab.pointer)) ui.viewport.releasePointerCapture(grab.pointer);
   if (!activeTurn) return;
   const { pointer, frame } = activeTurn;
   activeTurn = null;
@@ -243,11 +367,47 @@ function stopTurn() {
   if (pointer != null && ui.viewport.hasPointerCapture(pointer)) ui.viewport.releasePointerCapture(pointer);
   ui.viewport.classList.remove('is-turning', 'is-dragging');
   ui.curl.hidden = true;
+  ui.curl.width = 0;
+  ui['curl-gpu'].hidden = true;
+  ui['curl-css'].hidden = true;
+  ui['curl-css'].replaceChildren();
 }
 
 function paint(turn) {
-  ui.curl.hidden = false;
   ui.viewport.classList.add('is-turning');
+  const now = performance.now();
+  const canUseCss = turn.source.image instanceof HTMLImageElement;
+  if (!preferCssCurl && gpuCurl && turn.lastPaint && now - turn.lastPaint > 44) {
+    turn.slowFrames++;
+    if (turn.slowFrames >= 2 && canUseCss) preferCssCurl = true;
+  }
+  turn.lastPaint = now;
+  const model = foldModel(turn.source, turn.surface.height, turn.progress, turn.angle, turn.anchor);
+  if (gpuCurl && (!preferCssCurl || !canUseCss)) {
+    try {
+      if (gpuCurl(turn, model)) {
+        ui['curl-gpu'].hidden = false;
+        return;
+      }
+    } catch {}
+    gpuCurl = null;
+  }
+  ui['curl-gpu'].hidden = true;
+  if (canUseCss) {
+    turn.css ??= createCssCurl(ui['curl-css'], turn);
+    if (turn.css) {
+      ui['curl-css'].hidden = false;
+      turn.css(model);
+      return;
+    }
+  }
+  if (ui.curl.hidden) {
+    const { ctx, width, height, density } = turn.surface;
+    ui.curl.width = Math.round(width * density);
+    ui.curl.height = Math.round(height * density);
+    ctx.setTransform(density, 0, 0, density, 0, 0);
+    ui.curl.hidden = false;
+  }
   paintTurn(turn.surface, turn, turn.underneath, turn.progress, turn.angle, turn.anchor);
 }
 
@@ -286,30 +446,34 @@ function settleTurn(turn, complete) {
 }
 
 ui.viewport.addEventListener('pointerdown', event => {
-  if (!pdf || event.pointerType !== 'mouse' || event.button !== 0 || zoom !== 1 || activeTurn) return;
+  if (!pdf || event.pointerType !== 'mouse' || event.button !== 0 || zoom !== 1 || activeTurn || pendingGrab) return;
   const sheet = event.target.closest('.sheet:not(.sheet-blank)');
   if (!sheet) return;
   const box = sheet.getBoundingClientRect();
   const x = (event.clientX - box.left) / box.width;
   const single = narrow.matches;
-  const direction = single ? (x < .5 ? -1 : 1) : (sheet === ui.book.firstElementChild ? -1 : 1);
-  const edge = direction > 0 ? 1 - x : x;
-  if (edge > .27) return;
-  const target = adjacent(direction);
-  if (!target) return;
+  const backward = x <= .70 && (single || sheet === ui.book.firstElementChild) && adjacent(-1);
+  const forward = x >= .30 && (single || sheet === ui.book.lastElementChild) && adjacent(1);
+  if (!backward && !forward) return;
   const anchor = (event.clientY - box.top) / box.height;
-  const turn = beginTurn(direction, target, anchor);
-  if (!turn) return;
   event.preventDefault();
-  turn.pointer = event.pointerId;
-  turn.startX = event.clientX;
-  turn.startY = event.clientY;
-  turn.started = performance.now();
+  pendingGrab = { pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+    started: performance.now(), anchor, backward, forward };
   ui.viewport.setPointerCapture(event.pointerId);
-  ui.viewport.classList.add('is-dragging');
 });
 
 ui.viewport.addEventListener('pointermove', event => {
+  if (!activeTurn && pendingGrab?.pointer === event.pointerId) {
+    const movement = pendingGrab.startX - event.clientX;
+    const direction = Math.sign(movement);
+    const target = direction > 0 ? pendingGrab.forward : pendingGrab.backward;
+    if (!target || Math.abs(movement) < 3) return;
+    const turn = beginTurn(direction, target, pendingGrab.anchor);
+    if (!turn) return;
+    Object.assign(turn, pendingGrab);
+    pendingGrab = null;
+    ui.viewport.classList.add('is-dragging');
+  }
   const turn = activeTurn;
   if (!turn || turn.settling || event.pointerId !== turn.pointer) return;
   const distance = (turn.startX - event.clientX) * turn.direction;
@@ -320,6 +484,7 @@ ui.viewport.addEventListener('pointermove', event => {
 });
 
 function releaseDrag(event, cancelled) {
+  if (pendingGrab?.pointer === event.pointerId) pendingGrab = null;
   const turn = activeTurn;
   if (!turn || turn.settling || event.pointerId !== turn.pointer) return;
   const distance = (turn.startX - event.clientX) * turn.direction;
@@ -333,53 +498,63 @@ ui.viewport.addEventListener('pointerup', event => releaseDrag(event, false));
 ui.viewport.addEventListener('pointercancel', event => releaseDrag(event, true));
 ui.viewport.addEventListener('lostpointercapture', event => releaseDrag(event, true));
 
-async function openPdf(url, { file, label, initialPage = 1 } = {}) {
+function activateBook(book, url, { file, label, initialPage, initialZoom = 1, edition = null }) {
+  const previousDocument = pdf;
+  drawing++;
+  stopTurn();
+  cancelDrawing();
+  pdf = book;
+  previews = edition;
+  if (previousDocument?.destroy) void previousDocument.destroy().catch(() => {});
+  if (localUrl) URL.revokeObjectURL(localUrl);
+  localFile = Boolean(file);
+  localUrl = file ? url : null;
+  zoom = initialZoom;
+  ui.edition.textContent = label;
+  ui.download.href = url;
+  ui.download.download = file?.name || (url === demoFile.href ? 'demo.pdf' : 'portfolio.pdf');
+  ui.download.hidden = false;
+  ui.publish.hidden = !file;
+  ui.book.replaceChildren();
+  void go(initialPage, false);
+}
+
+async function openPdf(url, { file, label, initialPage = 1, initialZoom = 1 } = {}) {
   const request = ++opening;
   const previousDocument = pdf;
   message('Открываем книгу…');
   if (loadingTask) void loadingTask.destroy().catch(() => {});
-  const task = getDocument({
-    url,
-    cMapUrl: new URL('cmaps/', vendor).href,
-    cMapPacked: true,
-    standardFontDataUrl: new URL('standard_fonts/', vendor).href,
-    wasmUrl: new URL('wasm/', vendor).href,
-    iccUrl: new URL('iccs/', vendor).href,
-    useWasm: true,
-  });
-  loadingTask = task;
+  let task;
   let protectedFile = false;
-  task.onPassword = () => {
-    protectedFile = true;
-    void task.destroy().catch(() => {});
-  };
   try {
+    pdfLibrary ??= import(new URL('pdf.mjs', vendor).href);
+    const { getDocument, GlobalWorkerOptions } = await pdfLibrary;
+    if (request !== opening) return false;
+    GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', vendor).href;
+    task = getDocument({
+      url,
+      cMapUrl: new URL('cmaps/', vendor).href,
+      cMapPacked: true,
+      standardFontDataUrl: new URL('standard_fonts/', vendor).href,
+      wasmUrl: new URL('wasm/', vendor).href,
+      iccUrl: new URL('iccs/', vendor).href,
+      useWasm: true,
+    });
+    loadingTask = task;
+    task.onPassword = () => {
+      protectedFile = true;
+      void task.destroy().catch(() => {});
+    };
     const document = await task.promise;
     if (request !== opening) return false;
-    drawing++;
-    stopTurn();
-    cancelDrawing();
-    spreads.clear();
-    pdf = document;
-    if (previousDocument) void previousDocument.destroy().catch(() => {});
-    if (localUrl) URL.revokeObjectURL(localUrl);
-    localFile = Boolean(file);
-    localUrl = file ? url : null;
-    zoom = 1;
-    ui.edition.textContent = label;
-    ui.download.href = url;
-    ui.download.download = file?.name || (url === demoFile.href ? 'demo.pdf' : 'portfolio.pdf');
-    ui.download.hidden = false;
-    ui.publish.hidden = !file;
-    ui.book.replaceChildren();
-    go(initialPage, false);
+    activateBook(document, url, { file, label, initialPage, initialZoom });
     return true;
   } catch (error) {
     if (request !== opening) return false;
     const reason = protectedFile ? 'Этот PDF защищён паролем. Откройте копию без пароля.' : 'Не удалось открыть PDF. Проверьте файл и попробуйте ещё раз.';
     if (file) notify(reason);
     message(previousDocument ? '' : reason);
-    void task.destroy().catch(() => {});
+    if (task) void task.destroy().catch(() => {});
     return false;
   } finally {
     if (loadingTask === task) loadingTask = null;
@@ -394,11 +569,55 @@ async function loadLocal(file) {
   else URL.revokeObjectURL(url);
 }
 
+async function matchPreviews(pdfResponse) {
+  if (!globalThis.crypto?.subtle) return null;
+  try {
+    const response = await fetch(new URL('manifest.json', previewFolder), { cache: 'no-cache' });
+    if (!response.ok) return null;
+    const edition = await response.json();
+    const bytes = Number(pdfResponse.headers.get('Content-Length'));
+    if (bytes !== edition.bytes || !/^[a-f0-9]{64}$/.test(edition.sampleHash) ||
+        !Number.isSafeInteger(edition.sample) || edition.sample < 1 || edition.sample > 65536 ||
+        !edition.pages.length || !edition.edges.every(edge => Number.isFinite(edge) && edge > 0)) return null;
+    const sample = Math.min(edition.sample, bytes);
+    const entityTag = pdfResponse.headers.get('ETag');
+    const readRange = async (start, end) => {
+      const headers = { Range: 'bytes=' + start + '-' + end };
+      if (entityTag && !entityTag.startsWith('W/')) headers['If-Range'] = entityTag;
+      const partial = await fetch(publishedFile, { headers, cache: 'no-cache' });
+      if (partial.status !== 206 || partial.headers.get('Content-Range') !== 'bytes ' + start + '-' + end + '/' + bytes) {
+        await partial.body?.cancel();
+        throw new Error('PDF range unavailable');
+      }
+      const data = await partial.arrayBuffer();
+      if (data.byteLength !== sample) throw new Error('Unexpected PDF range length');
+      return new Uint8Array(data);
+    };
+    const [first, last] = await Promise.all([readRange(0, sample - 1), readRange(bytes - sample, bytes - 1)]);
+    const data = new Uint8Array(sample * 2);
+    data.set(first);
+    data.set(last, sample);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    const hash = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+    return hash === edition.sampleHash ? edition : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadDefault() {
   const request = opening;
   const response = await fetch(publishedFile, { method: 'HEAD', cache: 'no-cache' }).catch(() => null);
   if (request !== opening) return;
   if (response?.ok) {
+    const edition = await matchPreviews(response);
+    if (request !== opening) return;
+    if (edition) {
+      activateBook({ numPages: edition.pages.length }, publishedFile.href, {
+        edition, label: 'Цифровая книга', initialPage: hashPage(),
+      });
+      return;
+    }
     if (await openPdf(publishedFile.href, { label: 'Цифровая книга', initialPage: hashPage() })) return;
     if (opening !== request + 1) return;
     notify('Опубликованный PDF не открылся. Показан пример.');
@@ -442,6 +661,7 @@ ui.fullscreen.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', updateFullscreen);
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && pendingGrab) stopTurn();
   if (event.key === 'Escape' && activeTurn?.pointer != null && !activeTurn.settling) {
     settleTurn(activeTurn, false);
     return;
@@ -476,8 +696,9 @@ ui.viewport.addEventListener('touchend', event => {
 }, { passive: false });
 window.addEventListener('hashchange', () => { if (!localFile) go(hashPage(), false); });
 new ResizeObserver(() => {
-  cancelAnimationFrame(scheduledDraw);
-  scheduledDraw = requestAnimationFrame(() => { stopTurn(); void draw(); });
+  clearTimeout(scheduledDraw);
+  scheduledDraw = setTimeout(() => { stopTurn(); void draw(); }, 115);
 }).observe(ui.viewport);
 
+installMobileTip();
 void loadDefault();
