@@ -35,7 +35,42 @@ function finishIntro() {
     setTimeout(finishIntro, 140);
     return;
   }
+  const animate = !reducedMotion.matches && typeof ui.title.animate === 'function' &&
+    !document.fullscreenElement && !ui.reader.classList.contains('expanded');
+  const titleStart = animate ? ui.title.getBoundingClientRect() : null;
+  const readerStart = animate ? ui.reader.getBoundingClientRect() : null;
+  let titleCopy;
+  if (animate) {
+    const style = getComputedStyle(ui.title);
+    titleCopy = ui.title.cloneNode(true);
+    titleCopy.removeAttribute('id');
+    titleCopy.setAttribute('aria-hidden', 'true');
+    titleCopy.classList.add('title-in-flight');
+    Object.assign(titleCopy.style, {
+      left: titleStart.left + 'px', top: titleStart.top + 'px', fontSize: style.fontSize,
+      letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
+    });
+  }
+  ui['masthead-title'].append(ui.title);
   document.body.classList.add('reader-ready');
+  if (!animate) return;
+  const titleEnd = ui.title.getBoundingClientRect();
+  const readerEnd = ui.reader.getBoundingClientRect();
+  const options = { duration: 620, easing: 'cubic-bezier(.22,.61,.36,1)' };
+  const crop = (left, top, right, bottom) =>
+    'inset(' + [top, right, bottom, left].map(value => Math.max(0, value) + 'px').join(' ') + ')';
+  ui.reader.animate([
+    { clipPath: crop(readerStart.left - readerEnd.left, readerStart.top - readerEnd.top,
+      readerEnd.right - readerStart.right, readerEnd.bottom - readerStart.bottom) },
+    { clipPath: 'inset(0px)' },
+  ], options);
+  const movement = 'translate(' + (titleEnd.left - titleStart.left) + 'px,' + (titleEnd.top - titleStart.top) + 'px) ';
+  document.body.append(titleCopy);
+  titleCopy.animate([
+    { transform: 'translate(0px,0px) scale(1)', opacity: 1 },
+    { transform: movement + 'scale(' + Math.min(titleEnd.width / titleStart.width, titleEnd.height / titleStart.height) + ')', opacity: .15 },
+  ], options).finished.catch(() => {}).finally(() => titleCopy.remove());
+  ui.title.animate([{ opacity: 0 }, { opacity: 0, offset: .65 }, { opacity: 1 }], options);
 }
 setTimeout(() => {
   introTimeElapsed = true;

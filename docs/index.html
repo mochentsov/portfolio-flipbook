@@ -7,17 +7,26 @@
   <meta name="theme-color" content="#f6f5f2">
   <title>Архитектурное портфолио · Антон Моченцов</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./reader.css?v=5">
-  <script type="module" src="./reader.mjs?v=5"></script>
+  <link rel="stylesheet" href="./reader.css?v=6">
+  <script type="module" src="./reader.mjs?v=6"></script>
 </head>
 <body>
   <header class="masthead">
-    <div class="identity"><span class="mark" aria-hidden="true"></span><span>Антон Моченцов</span></div>
+    <div class="masthead-brand">
+      <div class="identity"><span class="mark" aria-hidden="true"></span><span>Антон Моченцов</span></div>
+      <div id="masthead-title" class="masthead-title"></div>
+    </div>
     <nav class="contacts" aria-label="Контакты">
-      <a href="https://t.me/mochentsov" aria-label="Telegram @mochentsov" title="Telegram @mochentsov"><span class="telegram-mark" aria-hidden="true"></span><span>@mochentsov</span></a>
-      <a href="mailto:mochencov3@gmail.com" aria-label="Почта mochencov3@gmail.com" title="mochencov3@gmail.com"><span class="email-mark" aria-hidden="true"></span><span>mochencov3@gmail.com</span></a>
+      <a class="contact contact-telegram" href="https://t.me/mochentsov" target="_blank" rel="noopener" aria-label="Telegram @mochentsov" title="Telegram @mochentsov">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.8 3.4a1 1 0 0 0-1-.16L2.4 10.37c-.83.33-.8 1.53.06 1.82l4.62 1.55 1.74 5.34c.2.62.97.82 1.44.37l2.54-2.5 4.82 3.55c.62.46 1.5.12 1.65-.63l3.08-15.56c.07-.35-.11-.71-.55-.91ZM9.38 14.76l-.38 3-1.11-4.1 10.19-6.95-8.7 8.05Z"/></svg>
+        <span>@mochentsov</span>
+      </a>
+      <a class="contact contact-email" href="mailto:mochencov3@gmail.com" aria-label="Почта mochencov3@gmail.com" title="mochencov3@gmail.com">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3.8 7 6.7 5.6a2.3 2.3 0 0 0 3 0L20.2 7"/></svg>
+        <span>mochencov3@gmail.com</span>
+      </a>
     </nav>
-    <button id="open" class="open" type="button">Открыть свой PDF</button>
+    <button id="open" class="open" type="button" aria-label="Открыть свой PDF" title="Открыть свой PDF"><span class="open-label">Открыть свой PDF</span><span class="open-short" aria-hidden="true">PDF</span></button>
     <input id="file" type="file" accept=".pdf,application/pdf" hidden>
   </header>
   <main>
