@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Архитектурное портфолио в формате цифровой книги.">
-  <meta name="theme-color" content="#f6f5f2">
+  <meta name="theme-color" content="#ffffff">
   <title>Архитектурное портфолио · Антон Моченцов</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./reader.css?v=8">
-  <script type="module" src="./reader.mjs?v=6"></script>
+  <link rel="stylesheet" href="./reader.css?v=9">
+  <script type="module" src="./reader.mjs?v=7"></script>
 </head>
 <body>
   <header class="masthead">
@@ -40,6 +40,7 @@
     </aside>
     <section id="reader" class="reader" aria-label="Просмотр портфолио">
       <div id="stage" class="stage">
+        <canvas id="intro-network" class="intro-network" aria-hidden="true"></canvas>
         <div id="viewport" class="viewport" tabindex="0" aria-label="Страницы книги">
           <div class="book-space"><div id="book" class="book"></div></div>
         </div>

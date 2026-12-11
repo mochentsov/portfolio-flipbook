@@ -1,6 +1,7 @@
 import { foldModel, paintTurn } from './paper-turn.mjs?v=4';
 import { createGpuCurl } from './paper-gpu.mjs?v=4';
 import { createCssCurl } from './paper-css.mjs?v=5';
+import { playIntroNetwork } from './intro-network.mjs';
 
 const vendor = new URL('./vendor/', import.meta.url);
 
@@ -29,6 +30,8 @@ let noticeTimer;
 let scheduledDraw;
 let firstPageReady = false;
 let introTimeElapsed = false;
+let introBookFrame;
+let introBookHold;
 function finishIntro() {
   if (!firstPageReady || !introTimeElapsed || document.body.classList.contains('reader-ready')) return;
   if (activeTurn || pendingGrab) {
@@ -39,6 +42,7 @@ function finishIntro() {
     !document.fullscreenElement && !ui.reader.classList.contains('expanded');
   const titleStart = animate ? ui.title.getBoundingClientRect() : null;
   const readerStart = animate ? ui.reader.getBoundingClientRect() : null;
+  const bookStart = animate && zoom === 1 ? ui.book.getBoundingClientRect() : null;
   let titleCopy;
   if (animate) {
     const style = getComputedStyle(ui.title);
@@ -53,7 +57,19 @@ function finishIntro() {
   }
   ui['masthead-title'].append(ui.title);
   document.body.classList.add('reader-ready');
-  if (!animate) return;
+  if (!animate) {
+    ui['intro-network'].remove();
+    return;
+  }
+  setTimeout(() => ui['intro-network'].remove(), 800);
+  if (bookStart?.width) {
+    const expanded = ui.book.getBoundingClientRect();
+    const hold = 'translate(' + (bookStart.left - expanded.left) + 'px,' + (bookStart.top - expanded.top) + 'px)';
+    introBookFrame = bookStart;
+    introBookHold = ui.book.animate([{ transform: hold }, { transform: hold }], { duration: 800, fill: 'both' });
+    clearTimeout(scheduledDraw);
+    scheduledDraw = setTimeout(() => { if (!activeTurn) void draw(); }, 140);
+  }
   const titleEnd = ui.title.getBoundingClientRect();
   const readerEnd = ui.reader.getBoundingClientRect();
   const options = { duration: 620, easing: 'cubic-bezier(.22,.61,.36,1)' };
@@ -72,10 +88,26 @@ function finishIntro() {
   ], options).finished.catch(() => {}).finally(() => titleCopy.remove());
   ui.title.animate([{ opacity: 0 }, { opacity: 0, offset: .65 }, { opacity: 1 }], options);
 }
-setTimeout(() => {
+void playIntroNetwork(ui['intro-network'], 5000, !reducedMotion.matches).then(() => {
   introTimeElapsed = true;
   finishIntro();
-}, 5000);
+});
+
+function growIntroBook() {
+  if (!introBookFrame) return;
+  const start = introBookFrame;
+  introBookFrame = null;
+  introBookHold?.cancel();
+  introBookHold = null;
+  const end = ui.book.getBoundingClientRect();
+  if (!end.width || !end.height) return;
+  const startTransform = 'translate(' + (start.left - end.left) + 'px,' + (start.top - end.top) +
+    'px) scale(' + start.width / end.width + ')';
+  ui.book.animate([
+    { transform: startTransform, transformOrigin: '0 0' },
+    { transform: 'none', transformOrigin: '0 0' },
+  ], { duration: 620, easing: 'cubic-bezier(.22,.61,.36,1)' });
+}
 
 function installMobileTip() {
   const key = 'portfolio-mobile-tip-dismissed';
@@ -288,6 +320,7 @@ async function draw(resetScroll = false) {
     if (revision !== drawing) return;
     ui.book.classList.toggle('is-spread', sheets.length === 2);
     ui.book.replaceChildren(...sheets);
+    growIntroBook();
     ui.book.dataset.page = String(page);
     if (resetScroll || zoom === 1) ui.viewport.scrollTo(0, 0);
     message('');
