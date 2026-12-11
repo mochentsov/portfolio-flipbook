@@ -1,7 +1,6 @@
-import { foldModel, paintTurn } from './paper-turn.mjs?v=4';
+import { foldModel, paintTurn } from './paper-turn.mjs?v=5';
 import { createGpuCurl } from './paper-gpu.mjs?v=4';
-import { createCssCurl } from './paper-css.mjs?v=5';
-import { playIntroNetwork } from './intro-network.mjs';
+import { playIntroNetwork } from './intro-network.mjs?v=2';
 
 const vendor = new URL('./vendor/', import.meta.url);
 
@@ -15,7 +14,7 @@ const spreads = new Map();
 let activeTurn = null;
 let pendingGrab = null;
 let gpuCurl;
-let preferCssCurl = navigator.vendor.startsWith('Apple') && /AppleWebKit/.test(navigator.userAgent);
+let preferCanvasCurl = navigator.vendor.startsWith('Apple') && /AppleWebKit/.test(navigator.userAgent);
 let pdf = null;
 let previews = null;
 let pdfLibrary = null;
@@ -51,7 +50,7 @@ function finishIntro() {
     titleCopy.setAttribute('aria-hidden', 'true');
     titleCopy.classList.add('title-in-flight');
     Object.assign(titleCopy.style, {
-      left: titleStart.left + 'px', top: titleStart.top + 'px', fontSize: style.fontSize,
+      left: titleStart.left + 'px', top: titleStart.top + 'px', width: titleStart.width + 'px', fontSize: style.fontSize,
       letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
     });
   }
@@ -390,13 +389,12 @@ function beginTurn(direction, target, anchor) {
   if (!source?.image) return null;
   const ctx = ui.curl.getContext('2d');
   if (!ctx) return null;
-  const canUseCss = source.image instanceof HTMLImageElement;
-  if ((!preferCssCurl || !canUseCss) && gpuCurl === undefined) {
+  if (!preferCanvasCurl && gpuCurl === undefined) {
     try { gpuCurl = createGpuCurl(ui['curl-gpu']); }
     catch { gpuCurl = null; }
   }
-  const density = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1 : 1.4);
-  if (gpuCurl && (!preferCssCurl || !canUseCss)) {
+  const density = Math.min(devicePixelRatio || 1, 1.35, Math.sqrt(1700000 / (stage.width * stage.height)));
+  if (gpuCurl && !preferCanvasCurl) {
     ui['curl-gpu'].width = Math.round(stage.width * density);
     ui['curl-gpu'].height = Math.round(stage.height * density);
   }
@@ -404,7 +402,7 @@ function beginTurn(direction, target, anchor) {
   const turn = {
     direction, source, target, anchor, progress: 0, angle: 0, frame: 0,
     slowFrames: 0,
-    surface: { ctx, width: stage.width, height: stage.height, density },
+    surface: { ctx, width: stage.width, height: stage.height },
     hold: sheets[opposite], under: slot, back: opposite,
   };
   const targetSpread = previews ? prepareSpread(target) : spreads.get(spreadKey(target))?.promise;
@@ -429,32 +427,27 @@ function stopTurn() {
   pendingGrab = null;
   if (grab && ui.viewport.hasPointerCapture(grab.pointer)) ui.viewport.releasePointerCapture(grab.pointer);
   if (!activeTurn) return;
-  const { pointer, frame, nativeAnimations } = activeTurn;
+  const { pointer, frame } = activeTurn;
   activeTurn = null;
   cancelAnimationFrame(frame);
-  nativeAnimations?.forEach(animation => animation.cancel());
   if (pointer != null && ui.viewport.hasPointerCapture(pointer)) ui.viewport.releasePointerCapture(pointer);
   ui.viewport.classList.remove('is-turning', 'is-dragging');
   ui.curl.hidden = true;
   ui.curl.width = 0;
   ui['curl-gpu'].hidden = true;
-  ui['curl-css'].hidden = true;
-  ui['curl-css'].replaceChildren();
 }
 
 function paint(turn) {
   ui.viewport.classList.add('is-turning');
   const now = performance.now();
-  const canUseCss = turn.source.image instanceof HTMLImageElement;
-  if (!preferCssCurl && gpuCurl && turn.lastPaint && now - turn.lastPaint > 44) {
+  if (!preferCanvasCurl && gpuCurl && turn.lastPaint && now - turn.lastPaint > 44) {
     turn.slowFrames++;
-    if (turn.slowFrames >= 2 && canUseCss) preferCssCurl = true;
+    if (turn.slowFrames >= 2) preferCanvasCurl = true;
   }
   turn.lastPaint = now;
-  const model = foldModel(turn.source, turn.surface.height, turn.progress, turn.angle, turn.anchor);
-  if (gpuCurl && (!preferCssCurl || !canUseCss)) {
+  if (gpuCurl && !preferCanvasCurl) {
     try {
-      if (gpuCurl(turn, model)) {
+      if (gpuCurl(turn, foldModel(turn.source, turn.surface.height, turn.progress, turn.angle, turn.anchor))) {
         ui['curl-gpu'].hidden = false;
         return;
       }
@@ -462,22 +455,15 @@ function paint(turn) {
     gpuCurl = null;
   }
   ui['curl-gpu'].hidden = true;
-  if (canUseCss) {
-    turn.css ??= createCssCurl(ui['curl-css'], turn);
-    if (turn.css) {
-      ui['curl-css'].hidden = false;
-      turn.css(model);
-      return;
-    }
-  }
   if (ui.curl.hidden) {
-    const { ctx, width, height, density } = turn.surface;
+    const { ctx, width, height } = turn.surface;
+    const density = Math.min(1, Math.sqrt(920000 / (width * height)));
     ui.curl.width = Math.round(width * density);
     ui.curl.height = Math.round(height * density);
     ctx.setTransform(density, 0, 0, density, 0, 0);
     ui.curl.hidden = false;
   }
-  paintTurn(turn.surface, turn, turn.underneath, turn.progress, turn.angle, turn.anchor);
+  paintTurn(turn.surface, turn, turn.underneath, turn.progress);
 }
 
 function queuePaint(turn) {
@@ -508,17 +494,6 @@ function settleTurn(turn, complete) {
       if (activeTurn === turn) await go(turn.target);
     } else stopTurn();
   };
-  if (duration && preferCssCurl && turn.underneath && turn.source.image instanceof HTMLImageElement && Element.prototype.animate) {
-    paint(turn);
-    if (turn.css) {
-      turn.nativeAnimations = turn.css.settle(duration, elapsed => {
-        const { progress, angle } = at(elapsed);
-        return { progress, model: foldModel(turn.source, turn.surface.height, progress, angle, turn.anchor) };
-      });
-      void Promise.allSettled(turn.nativeAnimations.map(animation => animation.finished)).then(end);
-      return;
-    }
-  }
   const animate = now => {
     if (activeTurn !== turn) return;
     const elapsed = duration ? Math.min(1, (now - start) / duration) : 1;

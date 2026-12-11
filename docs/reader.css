@@ -28,14 +28,15 @@ button:disabled { cursor: default; opacity: .38; }
 .masthead-brand { display: flex; align-items: center; gap: clamp(.85rem, 2vw, 2rem); min-width: 0; }
 .identity { display: flex; align-items: center; gap: .7rem; font-weight: 650; white-space: nowrap; }
 .masthead-title:empty { display: none; }
-.masthead-title { padding-left: clamp(.85rem, 2vw, 2rem); border-left: 1px solid var(--line); }
-.masthead-title h1 { font-size: clamp(1rem, 2vw, 1.75rem); letter-spacing: -.042em; }
+.masthead-title { padding-left: clamp(.85rem, 2vw, 2rem); border-left: 1px solid var(--line); min-width: 0; }
+.masthead-title h1 { width: clamp(270px, 36vw, 525px); max-width: 100%; }
 .contacts { display: flex; align-items: center; gap: .4rem; margin-left: auto; flex: none; }
 .contact { display: inline-flex; align-items: center; justify-content: center; gap: .48rem; min-height: 44px; min-width: 44px; padding: 0 .76rem; border: 1px solid var(--button-line); border-radius: .6rem; color: var(--button-ink); background: var(--button-bg); text-decoration: none; font-size: .875rem; font-weight: 590; white-space: nowrap; transition: background-color 160ms ease, border-color 160ms ease; }
 .contact svg { width: 1.15rem; height: 1.15rem; flex: none; }
 .contact:hover { background: var(--button-hover); border-color: currentColor; }
 .contact-telegram { --button-ink: #075e87; --button-line: #b6d6e5; --button-bg: #e7f2f8; --button-hover: #d6edf9; }
-.contact-email { --button-ink: #82434a; --button-line: #e3c7c9; --button-bg: #f9eded; --button-hover: #f2dfe0; }
+.contact-email { --button-ink: #fff; --button-line: var(--stage); --button-bg: var(--stage); --button-hover: #303030; }
+.contact-email:hover { border-color: var(--button-hover); }
 .mark { width: .87rem; height: 1.06rem; display: block; position: relative; border: 2px solid var(--accent); border-radius: 0 2px 2px 0; }
 .mark::before { content: ""; position: absolute; inset: -2px auto -2px -5px; width: 2px; background: var(--accent); }
 .open {
@@ -47,13 +48,15 @@ button:disabled { cursor: default; opacity: .38; }
 .open-short { display: none; }
 main { width: min(91%, 1440px); margin-inline: auto; }
 .intro { display: flex; justify-content: space-between; align-items: end; gap: .9rem; margin: clamp(1.25rem, 3.8vh, 3rem) 0 1.05rem; }
-h1 { margin: 0; font-size: clamp(1.35rem, 5.85vw, 5.2rem); font-weight: 660; line-height: 1; letter-spacing: -.064em; white-space: nowrap; }
+h1 { margin: 0; min-width: 0; }
+h1 img { display: block; width: 100%; height: auto; }
+.intro h1 { width: min(100%, 1160px); }
 .title-in-flight { position: fixed; z-index: 8; pointer-events: none; transform-origin: 0 0; }
 .edition { margin: 0 0 .2rem; color: var(--secondary); font-size: .875rem; text-align: right; overflow-wrap: anywhere; max-width: 40%; }
 .mobile-tip { display: none; }
 .reader { overflow: clip; background: #fff; border: 1px solid #dcd8cf; border-radius: .85rem; }
 .stage { position: relative; height: clamp(350px, calc(100svh - 352px), 810px); background-color: var(--stage-intro); transition: background-color 800ms ease; }
-.intro-network { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 680ms ease; }
+.intro-network { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background-image: radial-gradient(circle, #231d2220 .65px, transparent .9px); background-size: 24px 24px; transition: opacity 680ms ease; }
 .reader-ready .intro-network { opacity: 0; }
 .reader-ready { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
 .reader-ready main { display: flex; flex-direction: column; width: 100%; min-height: 0; }
@@ -74,14 +77,6 @@ h1 { margin: 0; font-size: clamp(1.35rem, 5.85vw, 5.2rem); font-weight: 660; lin
 .book.is-spread .sheet:first-child::after { right: 0; background: linear-gradient(90deg, transparent, #302a2223); }
 .book.is-spread .sheet:last-child::after { left: 0; background: linear-gradient(90deg, #302a2221, transparent); }
 .curl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.curl-css { overflow: hidden; contain: layout paint; }
-.curl-plane, .curl-leaf, .curl-slice, .curl-art, .curl-shade { position: absolute; }
-.curl-plane { background-size: 100% 100%; box-shadow: 0 8px 19px #27241929; }
-.curl-leaf, .curl-slice { transform-origin: 0 0; }
-.curl-slice { height: 100%; overflow: hidden; background: #fffefa; will-change: transform; }
-.curl-art, .curl-shade { inset: 0; background-repeat: no-repeat; }
-.curl-reverse { background-color: #fffefa; will-change: opacity; }
-.curl-shade { background: #362d25; will-change: opacity; }
 .viewport.is-turning .book { opacity: 0; }
 .viewport.is-dragging, .viewport.is-dragging .sheet { cursor: grabbing; }
 .viewport.is-dragging { user-select: none; }
@@ -132,7 +127,7 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
   .masthead-brand { flex-direction: column; align-items: start; gap: .32rem; }
   .identity { font-size: .94rem; }
   .masthead-title { padding-left: 0; border-left: 0; }
-  .masthead-title h1 { font-size: clamp(.78rem, 3.3vw, 1rem); }
+  .masthead-title h1 { width: clamp(185px, 39vw, 345px); }
   .contacts { gap: .25rem; }
   .open { padding-inline: .47rem; }
   .open-label { display: none; }
@@ -154,9 +149,10 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
   .desktop-hint { display: none; }
   .mobile-hint { display: inline; }
 }
-@media (max-width: 480px) {
+@media (max-width: 580px) {
   .masthead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .48rem .3rem; }
   .masthead-brand { grid-column: 1 / -1; }
+  .masthead-title h1 { width: min(84vw, 355px); }
   .contacts { margin-left: 0; }
 }
 @media (min-width: 700px) and (max-width: 1050px) {
@@ -181,7 +177,7 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
 }
 @media (max-height: 500px) and (orientation: landscape) and (any-pointer: coarse) {
   .intro { margin-block: .75rem; }
-  h1 { font-size: clamp(1.7rem, 3.75vw, 2.45rem); }
+  .intro h1 { width: min(88%, 700px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .progress::before, h1, .stage, .intro-network { transition: none; }
