@@ -145,9 +145,11 @@ footer a, .publish a { color: var(--ink); text-underline-offset: .2em; white-spa
   .toolbar { gap: .24rem; padding-inline: .3rem; min-height: 58px; }
   .turns, .view-tools { gap: .18rem; }
   .tool { min-width: 40px; }
+  .zoom-tools .tool:not(.percent) { min-width: 36px; }
   .percent { min-width: 43px; padding-inline: .08rem; }
   .jump { min-width: 3.2rem; }
-  .jump input { font-size: 1rem; }
+  .jump input { font-size: 1rem; width: 1.65rem; }
+  .view-tools .download { padding-inline: .32rem; }
   .pdf-label { display: none; }
   .desktop-hint { display: none; }
   .mobile-hint { display: inline; }
